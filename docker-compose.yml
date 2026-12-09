@@ -1,0 +1,41 @@
+# 测量盘块存储 + 演练覆盖层服务。
+# 启动：docker compose up --build -d
+# 健康：curl http://127.0.0.1:8080/healthz
+# 数据（原卷 volume.img、演练数据文件、state.json）保存在命名卷 blockstore-data，
+# 容器强停 / 重建后“挂原卷”重启，已确认操作与真实写入仍然有效。
+name: blockstore-bench
+
+services:
+  measurement-disk:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    image: blockstore-measurement-disk:1.0.0
+    container_name: blockstore-measurement-disk
+    restart: unless-stopped
+    ports:
+      # 如需改宿主端口：BLOCKSTORE_PUBLISH_PORT=9090 docker compose up -d
+      - "${BLOCKSTORE_PUBLISH_PORT:-8080}:8080"
+    environment:
+      BLOCKSTORE_DATA_DIR: /data
+      BLOCKSTORE_HOST: "0.0.0.0"
+      BLOCKSTORE_PORT: "8080"
+      # 原卷首次创建大小（64 MiB = 16384 个 4 KiB 块）；已有 volume.img 以文件为准。
+      BLOCKSTORE_DISK_SIZE_MIB: "${BLOCKSTORE_DISK_SIZE_MIB:-64}"
+    volumes:
+      - blockstore-data:/data
+    healthcheck:
+      test:
+        - CMD
+        - python
+        - -c
+        - "import urllib.request; r=urllib.request.urlopen('http://127.0.0.1:8080/healthz', timeout=4); raise SystemExit(0 if r.status == 200 else 1)"
+      interval: 5s
+      timeout: 5s
+      start_period: 4s
+      retries: 20
+    # 允许演练/自测需要时查看容器内数据；默认不需要特权。
+
+volumes:
+  blockstore-data:
+    name: blockstore-data
